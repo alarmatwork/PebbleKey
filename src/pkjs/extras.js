@@ -54,8 +54,9 @@ module.exports = function createExtras(deps) {
             cb(err || 'No battery level');
             return;
           }
+          // Range on a line of its own: the details screen's font leaves little room.
           var line = 'Battery ' + status.battery + '%' +
-            (status.range ? ', ' + status.range.value + ' ' + status.range.unit : '');
+            (status.range ? '\nRange ' + status.range.value + ' ' + status.range.unit : '');
           // Two short lines, as on the main screen, rather than one that wraps mid-phrase.
           var charge = chargeText(status.charge);
           cb(null, line + (charge ? '\n' + charge : ''));
