@@ -84,7 +84,8 @@ test('car info puts together what can be read, and skips what the login may not 
   assert.strictEqual(result.text, 'Car info');
   assert.strictEqual(result.details, [
     'Unlocked, boot open',
-    'Battery 64%, 230 km',
+    'Battery 64%',
+    'Range 230 km',
     '1 window open',
     'Check tyres: RR',
     'Odometer 12 345 km'

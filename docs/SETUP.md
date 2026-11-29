@@ -95,6 +95,8 @@ Every action needs a **hold** of about a second, so that a bump cannot unlock yo
 Before UP does anything, PebbleKey asks the car whether it is locked. So with your hands full of
 shopping, one hold of UP locks the car.
 
+A short press only reminds you to hold the button longer.
+
 If your phone is more than 200 m from the car when you unlock, the watch tells you how far away
 the car is and waits for a second hold of UP. You can change that distance, or switch the check
 off, in PebbleKey's settings.

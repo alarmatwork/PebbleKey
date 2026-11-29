@@ -26,6 +26,8 @@
 
 // How long a success message stays before the screen goes back to idle.
 #define OK_SHOWN_MS 6000
+// How long the "hold longer" hint after a short press stays.
+#define HINT_SHOWN_MS 3000
 #define SPIN_MS 80
 #define SPIN_STEPS 12
 
@@ -39,7 +41,8 @@
 #define MENU_PERSIST_KEY 1
 #define DETAILS_MAX 320
 
-typedef enum { PHASE_IDLE, PHASE_BUSY, PHASE_OK, PHASE_ERROR } Phase;
+// PHASE_HINT: a button was only pressed briefly; say it has to be held.
+typedef enum { PHASE_IDLE, PHASE_BUSY, PHASE_OK, PHASE_ERROR, PHASE_HINT } Phase;
 // The three actions, in button order from top to bottom.
 typedef enum { ACTION_NONE = -1, ACTION_TOGGLE, ACTION_CLIMATE, ACTION_MORE } Action;
 
@@ -137,8 +140,9 @@ static void set_phase(Phase phase, const char *text) {
   } else if (!s_spin_timer) {
     s_spin_timer = app_timer_register(SPIN_MS, spin_timer_cb, NULL);
   }
-  if (phase == PHASE_OK) {
-    s_idle_timer = app_timer_register(OK_SHOWN_MS, idle_timer_cb, NULL);
+  if (phase == PHASE_OK || phase == PHASE_HINT) {
+    s_idle_timer = app_timer_register(phase == PHASE_OK ? OK_SHOWN_MS : HINT_SHOWN_MS, idle_timer_cb,
+                                      NULL);
   }
   redraw();
 }
@@ -309,8 +313,8 @@ static void details_window_load(Window *window) {
   bool big = bounds.size.h >= 200;
   int16_t inset = PBL_IF_ROUND_ELSE(bounds.size.w / 8, 4);
   int16_t width = bounds.size.w - 2 * inset;
-  GFont title_font = fonts_get_system_font(big ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD);
-  GFont font = fonts_get_system_font(big ? FONT_KEY_GOTHIC_24 : FONT_KEY_GOTHIC_18);
+  GFont title_font = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  GFont font = fonts_get_system_font(big ? FONT_KEY_GOTHIC_28 : FONT_KEY_GOTHIC_24);
   int16_t top = PBL_IF_ROUND_ELSE(bounds.size.h / 8, 0);
 
   s_details_scroll = scroll_layer_create(bounds);
@@ -486,10 +490,27 @@ static void down_long_click(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
+// A press too short to count: every action needs a hold, so say so instead of doing nothing.
+static void short_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_busy) {
+    return;
+  }
+  ButtonId button = click_recognizer_get_button_id(recognizer);
+  const char *text = button == BUTTON_ID_SELECT ? "Hold longer\nfor climate"
+                   : button == BUTTON_ID_DOWN ? "Hold longer\nfor menu"
+                   : s_confirming ? "Hold UP longer"
+                   : s_lock_state == LOCK_LOCKED ? "Hold longer\nto unlock"
+                   : s_lock_state == LOCK_UNLOCKED ? "Hold longer\nto lock" : "Hold UP longer";
+  set_phase(PHASE_HINT, text);
+}
+
 static void click_config_provider(void *context) {
   window_long_click_subscribe(BUTTON_ID_UP, HOLD_MS, up_long_click, NULL);
   window_long_click_subscribe(BUTTON_ID_SELECT, HOLD_MS, select_long_click, NULL);
   window_long_click_subscribe(BUTTON_ID_DOWN, HOLD_MS, down_long_click, NULL);
+  window_single_click_subscribe(BUTTON_ID_UP, short_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, short_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, short_click);
 }
 
 // ---- Drawing. Everything is drawn from shapes, so it scales to every watch model. ----
@@ -715,8 +736,8 @@ static int16_t wrapped_height(const char *text, GFont font, int16_t width) {
 
 // The lines under the car's state: what is going on, or what to do. Centred in `area`.
 static void draw_message(GContext *ctx, GRect area, bool big) {
-  GFont large = fonts_get_system_font(big ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD);
-  GFont small = fonts_get_system_font(big ? FONT_KEY_GOTHIC_18 : FONT_KEY_GOTHIC_14);
+  GFont large = fonts_get_system_font(big ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD);
+  GFont small = fonts_get_system_font(big ? FONT_KEY_GOTHIC_24 : FONT_KEY_GOTHIC_18);
   const char *text = s_message;
   const char *hint = s_confirming ? "Hold UP again" : NULL;
   GFont font = large;

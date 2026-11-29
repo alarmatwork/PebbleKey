@@ -63,6 +63,8 @@ compares the two.
 The UP icon shows what a hold will do: a shut padlock locks, an open one unlocks. With your hands
 full, one hold of UP locks the car.
 
+A short press does nothing but say which hold it was, for example "Hold longer for menu".
+
 The DOWN menu lists only what your Volvo login may do. **Car info** gathers what the car reports:
 lock state and what is open, battery and range, charging, open windows, tyre warnings, the
 odometer and how far away the car is. **Find car** gives the distance and direction from your
