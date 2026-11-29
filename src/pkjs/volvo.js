@@ -26,6 +26,10 @@ var HTTP_TIMEOUT_MS = 30000;
 // Volvo answers a car command only once the car has carried it out, or given up on it. A car
 // that has to wake up first can take well over a minute, climate in particular.
 var COMMAND_TIMEOUT_MS = 110000;
+// A phone without internet fails a request at once. A command whose connection broke later than
+// this was most likely on its way to Volvo already: the phone app may drop a request it finds
+// too slow, and then reports it as a network error, although the car carries the command out.
+var COMMAND_SENT_MS = 3000;
 // Refresh this long before the access token actually expires.
 var EXPIRY_MARGIN_MS = 30000;
 // The car ends a remote climate run by itself after this long. Volvo's API has no way to ask
@@ -334,6 +338,7 @@ module.exports = function createVolvo(deps) {
         body = '{}';
       }
       var url = API_HOST + service + '/vehicles/' + encodeURIComponent(creds.vin) + '/' + path;
+      var sentAt = now();
       http(method, url, headers, body,
         function(status, text) {
           if (status === 401 && !opts.retried) {
@@ -341,7 +346,8 @@ module.exports = function createVolvo(deps) {
             forgetAccessToken();
             api(method, service, path, cb, { timeout: opts.timeout, retried: true });
           } else if (status === 0) {
-            cb(noAnswerMessage(text));
+            var dropped = method === 'POST' && text === 'network' && now() - sentAt >= COMMAND_SENT_MS;
+            cb(dropped ? VOLVO_NO_ANSWER : noAnswerMessage(text));
           } else if (status < 200 || status >= 300) {
             cb(HTTP_ERRORS[status] || ('Volvo error ' + status));
           } else {
