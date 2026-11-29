@@ -9,7 +9,9 @@ This is the official way to install PebbleKey, and the Pebble app keeps it up to
 <img src="docs/screenshot.png" alt="Car locked, battery at 78%" width="170">
 <img src="docs/screenshot-busy.png" alt="Unlocking, with a ring turning around the badge" width="170">
 <img src="docs/screenshot-climate.png" alt="Car unlocked, climate on" width="170">
-<img src="docs/screenshot-away.png" alt="Boot open, and the car is 2.3 km away: hold UP again to unlock" width="170">
+<img src="docs/screenshot-away.png" alt="Car locked and 2.3 km away: hold UP again to unlock" width="170">
+<img src="docs/screenshot-menu.png" alt="The DOWN menu: Car info, Find car, Flash lights, Honk & flash" width="170">
+<img src="docs/screenshot-info.png" alt="Car info: lock state, battery and range, windows, tyres, odometer, distance" width="170">
 </p>
 
 PebbleKey for Volvo (PebbleKey for short) is a watchapp for every Pebble model. There is no
@@ -80,7 +82,7 @@ what the car last reported:
   charges and nothing else is going on, the charge target and the time left.
 
 The screenshots at the top are from a Pebble Time 2: locked; unlocking; unlocked with climate
-on; boot open and too far away to unlock without a second hold. It looks like this on a Pebble
+on; too far away to unlock without a second hold; the DOWN menu; Car info. It looks like this on a Pebble
 Round 2 and on a black-and-white Pebble 2:
 
 <p>

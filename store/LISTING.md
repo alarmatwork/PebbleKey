@@ -45,8 +45,8 @@ emulator with sample car data. Each file name starts with the platform it belong
 | flint | Pebble 2 Duo | 144×168 |
 | gabbro | Pebble Round 2 | 260×260 |
 
-The five screens, in the order to upload them: `1_locked`, `2_unlocked`, `3_climate`,
-`4_far_away`, `5_charging`.
+The five screens, in the order to upload them: `1_locked_charging`, `2_climate`,
+`3_far_away`, `4_menu`, `5_car_info`.
 
 ## Release notes
 
