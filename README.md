@@ -266,7 +266,7 @@ first command.
 | This build has no sign-in | The setup code came from a sign-in service this build does not use |
 | Not allowed (scopes?) | The Volvo application lacks the scope for this action |
 | Car is asleep / Car is offline | The car did not take the command; try again shortly |
-| Climate on, car slow to confirm | Volvo stopped waiting for the car's answer. The car nearly always starts climate anyway |
+| Climate on, car slow to confirm | Volvo, or the phone, stopped waiting for the car's answer. The car nearly always starts climate anyway |
 | Car did not answer | Volvo stopped waiting for the car, and the car's state did not show that the lock or unlock went through |
 | A door is open | The car refused to lock |
 | Car is 2.3 km away | Distance check: hold UP again to unlock anyway |

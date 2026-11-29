@@ -97,6 +97,11 @@ function backend(opts) {
       // The Energy API ("state") answers with the values themselves, the others wrap them.
       return { status: 200, body: name === 'state' ? canned : { data: canned } };
     }
+    if (opts.dropCommand) {
+      // The phone app gave up on the command after a while (opts.dropCommand moves the clock).
+      opts.dropCommand();
+      return null;
+    }
     return { status: 200, body: { data: { vin: 'YV1ABCDEFGH123456', invokeStatus: opts.invokeStatus || 'COMPLETED' } } };
   };
 }
@@ -562,6 +567,28 @@ test('car commands wait longer for an answer than reads do', async function() {
   var doors = s.log.filter(function(r) { return /\/doors$/.test(r.url); })[0];
   assert.ok(command.timeout >= 100000, 'command timeout ' + command.timeout);
   assert.strictEqual(doors.timeout, 30000);
+});
+
+test('climate: a connection the phone drops after the command went out counts as unconfirmed',
+  async function() {
+    var clock = null;
+    var s = setup({ dropCommand: function() { clock.t += 60000; } });
+    clock = s.clock;
+    s.volvo.importSetupCode(setupCode('rt-0'));
+    var result = await new Promise(function(resolve) {
+      s.volvo.toggleClimate(function(err, isOn, unconfirmed) {
+        resolve({ err: err, isOn: isOn, unconfirmed: unconfirmed });
+      });
+    });
+    assert.deepStrictEqual(result, { err: null, isOn: true, unconfirmed: true });
+  });
+
+test('a command that fails at once still reports no internet', async function() {
+  var s = setup({ dropCommand: function() {} });
+  s.volvo.importSetupCode(setupCode('rt-0'));
+  var r = await send(s.volvo, 'climatization-start');
+  assert.strictEqual(r.err, 'No internet on phone');
+  assert.strictEqual(s.volvo.climateIsOn(), false);
 });
 
 test('climate: a car that is slow to confirm counts as done, but unconfirmed', async function() {

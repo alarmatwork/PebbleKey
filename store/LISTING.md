@@ -18,7 +18,7 @@ does not appear in search, and you can switch it to Listed later.
 
 | Field | Value |
 | --- | --- |
-| File | `dist/PebbleKey.pbw` (version 1.2.1) |
+| File | `dist/PebbleKey.pbw` (version 1.2.2) |
 | App name | PebbleKey for Volvo |
 | Category | Remotes |
 | Description | the text in [description.txt](description.txt) |
@@ -49,6 +49,11 @@ The five screens, in the order to upload them: `1_locked_charging`, `2_climate`,
 `3_far_away`, `4_menu`, `5_car_info`.
 
 ## Release notes
+
+**1.2.2**
+
+> Climate no longer reports "No internet on phone" when the phone gives up waiting for a
+> slow car although the command went through.
 
 **1.2.1**
 
