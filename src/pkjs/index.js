@@ -195,23 +195,24 @@ function runClimate() {
   });
 }
 
-function lockDone(locked, sentAt) {
-  lockState.commandDone(locked, sentAt);
+function lockDone(locked, sentAt, staleAt) {
+  lockState.commandDone(locked, sentAt, staleAt);
   tellWatch(STATUS_OK, locked ? 'Locked' : 'Unlocked', { LockState: lockValue(locked) });
   followUp();
 }
 
 // Volvo could not say whether the command went through: look at the car to find out.
-function verifyLock(locked, sentAt, err) {
+function verifyLock(locked, sentAt, staleAt, err) {
   tellWatch(STATUS_PROGRESS, 'Checking the car...');
   var step = 0;
   function check() {
     setTimeout(function() {
       volvo.getLock(function(readErr, lock) {
-        // Only a report made since the command tells anything.
-        var isNew = !readErr && (lock.lockedAt === null || lock.lockedAt >= sentAt);
+        // Only a report made since the command tells anything (see lockstate.js).
+        var isNew = !readErr && (lock.lockedAt === null ||
+          (staleAt !== null ? lock.lockedAt > staleAt : lock.lockedAt >= sentAt));
         if (isNew && lock.locked === locked) {
-          lockDone(locked, sentAt);
+          lockDone(locked, sentAt, staleAt);
         } else if (++step < VERIFY_MS.length) {
           check();
         } else {
@@ -231,6 +232,8 @@ function run(command) {
   }
   var locked = command === 'lock';
   var sentAt = Date.now();
+  // The car's newest report before the command: one newer than it came after the command.
+  var staleAt = lockState.lastReport();
   tellWatch(STATUS_PROGRESS, locked ? 'Locking...' : 'Unlocking...');
   var stopNote = slowNote('Waiting for the car...');
   volvo.sendCommand(command, function(err, data) {
@@ -238,7 +241,7 @@ function run(command) {
     if (err) {
       console.log(command + ' failed: ' + err);
       if (createVolvo.isUncertain(err)) {
-        verifyLock(locked, sentAt, err);
+        verifyLock(locked, sentAt, staleAt, err);
       } else {
         tellWatch(STATUS_ERROR, err);
       }
@@ -250,7 +253,7 @@ function run(command) {
       followUp();
       return;
     }
-    lockDone(locked, sentAt);
+    lockDone(locked, sentAt, staleAt);
   });
 }
 
