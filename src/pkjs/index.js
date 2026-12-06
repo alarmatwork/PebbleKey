@@ -21,6 +21,13 @@ var FOLLOW_UP_MS = [5000, 15000, 30000, 60000, 120000];
 var VERIFY_MS = [3000, 6000, 10000, 15000];
 // After this long without an answer the watch says the car is being slow, not stuck.
 var SLOW_NOTE_MS = 15000;
+// While the app is open, read the car's state this often, so that the watch also shows what
+// was done without it: doors unlocked with the key, charging started or finished. After a while
+// without a button hold, less often: the app may just be left open, and each read costs a few
+// Volvo API calls.
+var POLL_MS = 60000;
+var POLL_SLOW_MS = 5 * 60000;
+var POLL_FAST_FOR_MS = 10 * 60000;
 var STATUS_PROGRESS = 0;
 var STATUS_OK = 1;
 var STATUS_ERROR = 2;
@@ -54,6 +61,9 @@ var LOCK_UNLOCKED = 2;
 
 // `extra` carries car state that the result itself makes known, e.g. { LockState: LOCK_LOCKED }.
 function tellWatch(status, message, extra) {
+  if (status !== STATUS_PROGRESS) {
+    commandRunning = 0;
+  }
   var payload = { Status: status, Message: String(message).slice(0, 40) };
   Object.keys(extra || {}).forEach(function(key) {
     payload[key] = extra[key];
@@ -62,6 +72,13 @@ function tellWatch(status, message, extra) {
     function() {},
     function() { console.log('Could not reach the watch: ' + message); });
 }
+
+// When the watch asked for something whose result is not out yet, else 0; polling waits
+// meanwhile. The watch itself gives up on an answer after 150 s.
+var commandRunning = 0;
+var COMMAND_MAX_MS = 180000;
+// When the app opened or a button was last held.
+var lastActivity = Date.now();
 
 function lockValue(locked) {
   return locked === true ? LOCK_LOCKED : locked === false ? LOCK_UNLOCKED : 0;
@@ -275,10 +292,33 @@ function runExtra(id) {
   });
 }
 
+// The phone runs this code only while PebbleKey is open on the watch, so this polls just then.
+// Calling it again starts the wait over, e.g. after a button hold ends a slow wait.
+var pollTimer = null;
+function poll() {
+  clearTimeout(pollTimer);
+  var idle = Date.now() - lastActivity >= POLL_FAST_FOR_MS;
+  pollTimer = setTimeout(function() {
+    pollTimer = null;
+    if (commandRunning && Date.now() - commandRunning < COMMAND_MAX_MS) {
+      poll();
+      return;
+    }
+    refreshStatus(function() {
+      // A button hold during the read has already started the next wait.
+      if (!pollTimer) {
+        poll();
+      }
+    });
+  }, idle ? POLL_SLOW_MS : POLL_MS);
+}
+
 Pebble.addEventListener('ready', function() {
+  lastActivity = Date.now();
   Pebble.sendAppMessage({ JSReady: 1, Menu: extras.menu() });
   // Also fetches an access token up front, so the first button hold is quicker.
   refreshStatus();
+  poll();
   if (volvo.isConfigured() && unlockRange()) {
     proximity.prefetch();
   }
@@ -286,6 +326,9 @@ Pebble.addEventListener('ready', function() {
 
 Pebble.addEventListener('appmessage', function(e) {
   var command = e.payload.Command;
+  commandRunning = command ? Date.now() : 0;
+  lastActivity = Date.now();
+  poll();
   if (command === CMD_UNLOCK) {
     runUnlock(false);
   } else if (command === CMD_UNLOCK_ANYWAY) {

@@ -230,8 +230,11 @@ otherwise it starts it. The thermometer icon is lit while PebbleKey believes cli
 you switched climate from the Volvo app or the car in between, the first hold may do nothing
 visible; hold again.
 
-**Car state.** Read when the app opens and again a few seconds after a lock or unlock. It is
-what the car last told Volvo, so it can lag behind the car.
+**Car state.** Read when the app opens, a few seconds after a lock or unlock, and while the
+app stays open: once a minute for 10 minutes after it opened or a button was held, then every
+5 minutes. So a door unlocked with the key, or charging that started or finished, shows up
+without reopening the app. It is what the car last told Volvo, so it can lag
+behind the car.
 
 **Charging.** While the car charges, the bottom of the screen shows the charge target and the
 time left, such as "Charging to 80%, 1 h 20 min left". It also says when charging is done or

@@ -18,7 +18,7 @@ does not appear in search, and you can switch it to Listed later.
 
 | Field | Value |
 | --- | --- |
-| File | `dist/PebbleKey.pbw` (version 1.2.2) |
+| File | `dist/PebbleKey.pbw` (version 1.2.3) |
 | App name | PebbleKey for Volvo |
 | Category | Remotes |
 | Description | the text in [description.txt](description.txt) |
@@ -49,6 +49,12 @@ The five screens, in the order to upload them: `1_locked_charging`, `2_climate`,
 `3_far_away`, `4_menu`, `5_car_info`.
 
 ## Release notes
+
+**1.2.3**
+
+> While the app is open, the car's state is read once a minute, and every 5 minutes after 10
+> minutes without a button hold: unlocking with the key, charging and the battery level now show
+> up on the watch without reopening the app.
 
 **1.2.2**
 
