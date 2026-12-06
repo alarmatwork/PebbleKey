@@ -18,7 +18,7 @@ does not appear in search, and you can switch it to Listed later.
 
 | Field | Value |
 | --- | --- |
-| File | `dist/PebbleKey.pbw` (version 1.2.3) |
+| File | `dist/PebbleKey.pbw` (version 1.2.4) |
 | App name | PebbleKey for Volvo |
 | Category | Remotes |
 | Description | the text in [description.txt](description.txt) |
@@ -49,6 +49,11 @@ The five screens, in the order to upload them: `1_locked_charging`, `2_climate`,
 `3_far_away`, `4_menu`, `5_car_info`.
 
 ## Release notes
+
+**1.2.4**
+
+> Locking with the car's key right after unlocking from the watch now shows up on the watch
+> instead of it staying on "Unlocked" for a few minutes.
 
 **1.2.3**
 

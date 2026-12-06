@@ -45,3 +45,23 @@ test('reports without a time count once they agree, and the command is forgotten
   s.clock.t += 4 * 60 * 1000;
   assert.deepStrictEqual(s.lock.effective(false, null), { locked: false, settled: true });
 });
+
+test('a car clock behind the phone does not hide a lock with the key after an unlock', function() {
+  var s = setup();
+  var carLag = 90000;  // the car's report times run 90 s behind the phone's clock
+  // Before the command: the car last reported locked, a while ago.
+  assert.deepStrictEqual(s.lock.effective(true, s.clock.t - 600000), { locked: true, settled: true });
+  var staleAt = s.lock.lastReport();
+  s.lock.commandDone(false, s.clock.t, staleAt);
+  s.clock.t += 10000;
+  // The stale report is still ignored.
+  assert.deepStrictEqual(s.lock.effective(true, staleAt), { locked: false, settled: false });
+  // The car reports the unlock, stamped by its slow clock: before the command on the phone's clock.
+  assert.deepStrictEqual(s.lock.effective(false, s.clock.t - carLag), { locked: false, settled: true });
+
+  // Unlock again, then the key locks the car 20 s later.
+  staleAt = s.lock.lastReport();
+  s.lock.commandDone(false, s.clock.t, staleAt);
+  s.clock.t += 20000;
+  assert.deepStrictEqual(s.lock.effective(true, s.clock.t - carLag), { locked: true, settled: true });
+});
