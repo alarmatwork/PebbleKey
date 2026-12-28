@@ -250,7 +250,10 @@ works as before.
 icon lights up meanwhile. The watch buzzes once on success and twice on failure, with the
 reason on screen.
 
-**Login lifetime.** Volvo limits a login to 3 months. Once it has run out, the watch buzzes
+**Login lifetime.** With **Remember me** ticked at sign-in, Volvo keeps a login for 90 days after
+PebbleKey last used it, and 6 months at the most. Without it, Volvo ends the login within an
+hour, so the sign-in page and the login script refuse such a login and ask you to sign in again.
+Once a login has run out, the watch buzzes
 twice and says so as soon as you open PebbleKey. Then sign in again (or run the login script
 again and paste the new code). Volvo also replaces the
 login token every time it is used, so a setup code stops working once the watch has sent its

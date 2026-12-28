@@ -238,9 +238,17 @@ def exchange_code(cfg: dict, code: str, verifier: str) -> dict:
         sys.exit(f"Could not reach Volvo's login server: {err.reason}")
 
 
-def auth_url(cfg: dict, scope: str, state: str, challenge: str) -> str:
+# Volvo keeps a login made without "Remember me" for about an hour only, however often it is
+# refreshed; with it, for 90 days after its last use and 6 months at most. refresh_expires_in
+# tells them apart: 1800 s against 7776000 s.
+SHORT_LOGIN_S = 24 * 3600
+
+
+def auth_url(cfg: dict, scope: str, state: str, challenge: str, force_login: bool = False) -> str:
+    extra = {"prompt": "login"} if force_login else {}
     return AUTH_URL + "?" + urllib.parse.urlencode(
         {
+            **extra,
             "response_type": "code",
             "client_id": cfg["client_id"],
             "redirect_uri": cfg["redirect_uri"],
@@ -314,7 +322,9 @@ def main() -> None:
 
     verifier, challenge = make_pkce()
     state = secrets.token_urlsafe(16)
-    login_url = auth_url(cfg, scope, state, challenge)
+    # Always show Volvo's sign-in form, so that "Remember me" can be ticked even when the browser
+    # is still signed in to Volvo from before.
+    login_url = auth_url(cfg, scope, state, challenge, force_login=True)
 
     target = urllib.parse.urlsplit(cfg["redirect_uri"])
     local = target.scheme == "http" and target.hostname in ("localhost", "127.0.0.1")
@@ -346,6 +356,12 @@ def main() -> None:
     tokens = exchange_code(cfg, params["code"], verifier)
     if not tokens.get("refresh_token"):
         sys.exit("Volvo returned no refresh token; cannot continue.")
+    lifetime = tokens.get("refresh_expires_in")
+    if isinstance(lifetime, (int, float)) and 0 < lifetime < SHORT_LOGIN_S:
+        sys.exit(
+            "\nVolvo signed you in without 'Remember me', so this login would end within the hour.\n"
+            "Run this script again and tick 'Remember me' on Volvo's sign-in page."
+        )
 
     print(
         "\nLogin OK. Access tokens last {} s; the refresh token is valid for {}.".format(
