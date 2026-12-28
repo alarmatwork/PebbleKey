@@ -213,6 +213,11 @@ function json(status, data) {
   });
 }
 
+// Volvo keeps a sign-in made without "Remember me" for about an hour only, however often it is
+// refreshed; with it, for 90 days after its last use and 6 months at most. Which one it is shows
+// in refresh_expires_in: 1800 s against 7776000 s.
+const SHORT_LOGIN_S = 24 * 3600;
+
 function landing() {
   return page(200, 'PebbleKey for Volvo', `
 <p>Sign in with your Volvo ID to let PebbleKey on your watch lock, unlock and pre-heat your car.</p>
@@ -220,7 +225,17 @@ function landing() {
 is signed out again within hours.</p>
 <a class="button" href="/start">Continue to Volvo</a>
 <p class="note">Your password goes only to Volvo. This service passes the finished sign-in to
-your phone and stores nothing. Volvo ends every sign-in after 3 months; come back here then.</p>`);
+your phone and stores nothing. A sign-in lasts up to 6 months; come back here when the watch says
+it has expired.</p>`);
+}
+
+// Volvo signed the user in without "Remember me": the login would end within the hour.
+function shortLogin() {
+  return page(200, 'Tick "Remember me"', `
+<p>Volvo signed you in without <strong>"Remember me"</strong>, so it would sign the watch out again
+within an hour. Nothing was set up.</p>
+<p>Sign in once more and tick <strong>"Remember me"</strong> on Volvo's page this time.</p>
+<a class="button" href="/start?again=1">Sign in again</a>`, null, 'warn');
 }
 
 async function start(request, env, now) {
@@ -234,6 +249,10 @@ async function start(request, env, now) {
   target.searchParams.set('state', await sealState(env, verifier, now));
   target.searchParams.set('code_challenge', challenge);
   target.searchParams.set('code_challenge_method', 'S256');
+  if (new URL(request.url).searchParams.has('again')) {
+    // Volvo would otherwise reuse the sign-in it just made and skip the page with the checkbox.
+    target.searchParams.set('prompt', 'login');
+  }
   return new Response(null, {
     status: 302,
     headers: { location: target.href, 'cache-control': 'no-store' }
@@ -300,6 +319,10 @@ async function callback(request, env, fetcher, now) {
   if (!tokenResponse.ok || !tokens.refresh_token || !tokens.access_token) {
     return problem(502, 'Volvo did not complete the sign-in (' +
       (tokens.error || tokenResponse.status) + ').');
+  }
+  const lifetime = Number(tokens.refresh_expires_in);
+  if (lifetime > 0 && lifetime < SHORT_LOGIN_S) {
+    return shortLogin();
   }
 
   const headers = {

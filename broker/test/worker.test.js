@@ -175,6 +175,38 @@ test('the phone-side code accepts the broker setup code and refreshes through th
   assert.strictEqual(volvo.calls[0].headers.authorization, BASIC);
 });
 
+test('a sign-in without "Remember me" is refused, and signing in again shows the form', async () => {
+  const volvo = fakeVolvo({ token: () => reply(200, {
+    access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 300, refresh_expires_in: 1800
+  }) });
+  const broker = createBroker(volvo);
+  const target = await startSignIn(broker);
+  assert.strictEqual(target.searchParams.get('prompt'), null);
+  const response = await get(broker,
+    '/callback?code=c&state=' + encodeURIComponent(target.searchParams.get('state')));
+  const html = await response.text();
+  assert.match(html, /Remember me/);
+  assert.match(html, /href="\/start\?again=1"/);
+  assert.deepStrictEqual(setupCodes(html), []);
+  assert.ok(!html.includes('refresh-1'));
+  // Nothing more is asked of Volvo once the login is known to be short.
+  assert.strictEqual(volvo.calls.length, 1);
+
+  const again = await get(broker, '/start?again=1');
+  assert.strictEqual(new URL(again.headers.get('location')).searchParams.get('prompt'), 'login');
+});
+
+test('a sign-in with "Remember me" goes through', async () => {
+  const volvo = fakeVolvo({ token: () => reply(200, {
+    access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 300, refresh_expires_in: 7776000
+  }) });
+  const broker = createBroker(volvo);
+  const target = await startSignIn(broker);
+  const html = await (await get(broker,
+    '/callback?code=c&state=' + encodeURIComponent(target.searchParams.get('state')))).text();
+  assert.strictEqual(setupCodes(html).length, 1);
+});
+
 test('several cars give one button each; a car without details still shows its VIN', async () => {
   const broker = createBroker(fakeVolvo({ vins: [VIN_A, VIN_B] }));
   const target = await startSignIn(broker);

@@ -117,11 +117,13 @@ hold UP, SELECT or DOWN.
 
 ## Later on
 
-- **"Login expired, sign in again":** Volvo ends every sign-in after 3 months. Repeat steps 2
-  to 6.
+- **"Login expired, sign in again":** Volvo ends a sign-in after 6 months at the most, or 90
+  days after PebbleKey was last opened. Repeat steps 2 to 6.
+- **Signed out again within an hour:** "Remember me" was not ticked on Volvo's sign-in page.
+  The sign-in page now refuses such a sign-in. Repeat steps 2 to 6 and tick it.
 - **A different car, or a new phone:** repeat steps 2 to 6.
 - **Stop using PebbleKey:** remove it in the Pebble app. The sign-in it held ends by itself,
-  at the latest 3 months after you made it.
+  at the latest 90 days after it was last used.
 
 More on what the messages on the watch mean is in the
 [README](../README.md#messages-on-the-watch).
