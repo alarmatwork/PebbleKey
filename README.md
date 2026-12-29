@@ -288,7 +288,11 @@ public watchapp, so those two calls go through a small service you host. [broker
 that service, written for a free [Cloudflare Workers](https://workers.cloudflare.com/) account.
 
 What it handles: the sign-in, and renewing each user's login (every few minutes while they use
-the app). It stores nothing, but login tokens pass through it, so your users are trusting you.
+the app). Login tokens pass through it, so your users are trusting you. The only thing it
+keeps is one encrypted record per renewal, in a Cloudflare KV namespace: if a phone misses the
+answer to a renewal (the watchapp was closed mid-call, the phone lost signal), Volvo would refuse
+the old token it still holds, and the record lets the service carry on from the newer one
+instead. A record can only be found and read with the old token, and expires after 100 days.
 Lock, unlock, climate, status and location go from the phone straight to Volvo.
 
 1. Deploy it. The first command signs you in to Cloudflare; the second prints the service's
@@ -297,6 +301,14 @@ Lock, unlock, climate, status and location go from the phone straight to Volvo.
 ```bash
 cd broker && npx wrangler login
 ```
+
+```bash
+cd broker && npx wrangler kv namespace create REPLAY
+```
+
+Put the id it prints in the `[[kv_namespaces]]` block of
+[broker/wrangler.toml](broker/wrangler.toml), replacing the one there (or delete the block to
+run without replay records). Then:
 
 ```bash
 cd broker && npx wrangler deploy
@@ -339,6 +351,13 @@ Things to know before you offer it to others:
 
 - Volvo allows an application 10,000 API calls a day, shared by all its users. Opening the app
   costs about three calls, and a lock or unlock about three more.
+- Cloudflare's free plan allows 1,000 KV writes a day, and each renewal writes one record. Past
+  that the service keeps working, just without the safety net until the next day. The paid
+  Workers plan raises the limit to a million a month.
+- The service logs one line per refused renewal with Volvo's reason, never a token. See them
+  live with `cd broker && npx wrangler tail`, or under Workers Logs in the Cloudflare dashboard.
+  "Token is not active" or "Session not active" is a login that really ended; "Stale token" or
+  "Invalid refresh token" is a phone using a token it should not have still had.
 - The VCC API key is handed to each signed-in phone. If you replace it in Volvo's portal, put
   the new one in `VOLVO_API_KEY`; phones pick it up the next time they renew their login.
 - You are bound by Volvo's

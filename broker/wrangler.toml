@@ -12,3 +12,16 @@ workers_dev = true
 # Only if your Volvo application has fewer scopes than the default list in src/worker.js:
 # [vars]
 # VOLVO_SCOPES = "openid conve:vehicle_relation conve:lock conve:unlock"
+
+# Replay records, so a refresh answer the phone never got does not end the login (see
+# "Lost answers" in src/worker.js). Running your own copy? Make your own namespace and put its
+# id here:  npx wrangler kv namespace create REPLAY
+# Remove this block to run without it; the service then works as before.
+[[kv_namespaces]]
+binding = "REPLAY"
+id = "d3f7972039f146beb8c147a01fafb91b"
+
+# Keeps the service's log lines (never tokens) in the Cloudflare dashboard under Workers Logs.
+# Live view: npx wrangler tail
+[observability]
+enabled = true
