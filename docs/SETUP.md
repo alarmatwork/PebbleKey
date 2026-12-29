@@ -121,6 +121,10 @@ hold UP, SELECT or DOWN.
   days after PebbleKey was last opened. Repeat steps 2 to 6.
 - **Signed out again within an hour:** "Remember me" was not ticked on Volvo's sign-in page.
   The sign-in page now refuses such a sign-in. Repeat steps 2 to 6 and tick it.
+- **Signed out at random although "Remember me" was ticked:** the phone missed the answer to a
+  login renewal and kept a token Volvo had already replaced. With Sign in with Volvo, the
+  sign-in service now recovers from that by itself, so this should not happen any more. If it still does, sign in again and
+  report it.
 - **A different car, or a new phone:** repeat steps 2 to 6.
 - **Stop using PebbleKey:** remove it in the Pebble app. The sign-in it held ends by itself,
   at the latest 90 days after it was last used.

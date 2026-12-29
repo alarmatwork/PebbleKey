@@ -6,7 +6,8 @@
 // refresh, and a secret cannot ship inside a public watchapp, so those two calls go through
 // here. Car commands do not: the phone sends them straight to Volvo.
 //
-// Nothing is stored. Tokens pass through in memory and are handed to the phone.
+// Tokens pass through in memory and are handed to the phone. The one thing kept is a replay
+// record per refresh (see "Lost answers" below), which only the phone that asked can read.
 //
 //   GET  /          what this is, with a Continue button
 //   GET  /start     redirects to the Volvo ID sign-in
@@ -44,6 +45,20 @@ const SETUP_PREFIX = 'EX30K2.';
 const STATE_MAX_AGE_MS = 15 * 60 * 1000;
 const MAX_REFRESH_BODY = 8192;
 const MAX_VEHICLES = 10;
+
+// Lost answers. Volvo replaces the refresh token on every use, so if the phone never receives or
+// never saves the answer to a refresh (the watchapp closed mid-call, the phone lost signal), it
+// is left holding a dead token and the watch says "Login expired" although the Volvo sign-in is
+// still alive. To survive that, each refresh leaves a record in the REPLAY KV namespace:
+//   key:   a SHA-256 fingerprint of the refresh token the phone sent
+//   value: the refresh token Volvo gave back, encrypted with a key derived from the one sent
+// When that same old token arrives again, its record leads to the token the phone should have
+// had, and the refresh goes on from there. Without the old token a record cannot be read or even
+// found, and whoever has the old token already had access. Records outlive the 90 days a login
+// lasts unused. Without a REPLAY binding the service simply works as before.
+const REPLAY_TTL_S = 100 * 24 * 3600;
+// A phone that kept losing answers could build a chain; following more than this is not sane.
+const MAX_REPLAY_HOPS = 8;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -104,6 +119,60 @@ async function openState(env, state, now) {
   } catch (e) {
     return null;
   }
+}
+
+async function replayId(refreshToken) {
+  return 'r1:' + base64url(await crypto.subtle.digest(
+    'SHA-256', encoder.encode('pebblekey-replay-id:' + refreshToken)));
+}
+
+async function replayKey(refreshToken) {
+  const digest = await crypto.subtle.digest(
+    'SHA-256', encoder.encode('pebblekey-replay-key:' + refreshToken));
+  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+/** Records that `sent` was swapped for `received`. Failing to record only loses the safety net. */
+async function rememberRefresh(env, sent, received) {
+  if (!env.REPLAY || !received || received === sent) {
+    return;
+  }
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const sealed = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv }, await replayKey(sent), encoder.encode(received));
+    const out = new Uint8Array(iv.length + sealed.byteLength);
+    out.set(iv);
+    out.set(new Uint8Array(sealed), iv.length);
+    await env.REPLAY.put(await replayId(sent), base64url(out), { expirationTtl: REPLAY_TTL_S });
+  } catch (e) {
+    log('replay_store_failed', { reason: String(e && e.name || 'error') });
+  }
+}
+
+/** @returns {Promise<string|null>} what `sent` was already swapped for, if this service did it */
+async function replayedToken(env, sent) {
+  if (!env.REPLAY) {
+    return null;
+  }
+  try {
+    const record = await env.REPLAY.get(await replayId(sent));
+    if (!record) {
+      return null;
+    }
+    const bytes = fromBase64url(record);
+    return decoder.decode(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: bytes.slice(0, 12) }, await replayKey(sent), bytes.slice(12)));
+  } catch (e) {
+    log('replay_read_failed', { reason: String(e && e.name || 'error') });
+    return null;
+  }
+}
+
+// One JSON line per event, for `npx wrangler tail` and Workers Logs. Never a token: only what
+// Volvo said and how the service reacted.
+function log(event, fields) {
+  console.log(JSON.stringify(Object.assign({ event }, fields)));
 }
 
 // The pages share the watchapp's look: a round padlock badge, green once you are signed in.
@@ -225,8 +294,9 @@ function landing() {
 is signed out again within hours.</p>
 <a class="button" href="/start">Continue to Volvo</a>
 <p class="note">Your password goes only to Volvo. This service passes the finished sign-in to
-your phone and stores nothing. A sign-in lasts up to 6 months; come back here when the watch says
-it has expired.</p>`);
+your phone. It keeps only an encrypted note that only your phone can unlock, so a renewal
+your phone misses does not sign you out. A sign-in lasts up to 6 months; come back here when
+the watch says it has expired.</p>`);
 }
 
 // Volvo signed the user in without "Remember me": the login would end within the hour.
@@ -394,9 +464,18 @@ async function refresh(request, env, fetcher) {
   if (text.length > MAX_REFRESH_BODY) {
     return json(413, { error: 'too_large' });
   }
-  const refreshToken = new URLSearchParams(text).get('refresh_token');
-  if (!refreshToken) {
+  const sentToken = new URLSearchParams(text).get('refresh_token');
+  if (!sentToken) {
     return json(400, { error: 'invalid_request' });
+  }
+  // Follow the replay records to the newest token this service handed out for this login.
+  let refreshToken = sentToken;
+  let hops = 0;
+  for (let next; hops < MAX_REPLAY_HOPS && (next = await replayedToken(env, refreshToken)); hops++) {
+    refreshToken = next;
+  }
+  if (hops > 0) {
+    log('refresh_replayed', { hops });
   }
   const response = await fetcher(TOKEN_URL, {
     method: 'POST',
@@ -408,6 +487,8 @@ async function refresh(request, env, fetcher) {
   });
   const tokens = await readJson(response);
   if (response.ok && tokens.access_token) {
+    // Recorded before answering, so the answer may be lost without losing the login.
+    await rememberRefresh(env, refreshToken, tokens.refresh_token);
     return json(200, {
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
@@ -418,6 +499,14 @@ async function refresh(request, env, fetcher) {
       api_key: env.VOLVO_API_KEY
     });
   }
+  // Volvo's reason tells an expired login ("Token is not active", "Session not active") from a
+  // token that was used twice ("Stale token", "Maximum allowed refresh token reuse exceeded").
+  log('refresh_refused', {
+    status: response.status,
+    error: String(tokens.error || ''),
+    description: String(tokens.error_description || '').slice(0, 200),
+    hops
+  });
   if (tokens.error === 'invalid_grant') {
     // Expired, already used, or not issued to this application: the user has to sign in again.
     return json(400, { error: 'invalid_grant' });
@@ -474,6 +563,7 @@ export function createBroker(deps = {}) {
       return new Response('Not found', { status: 404 });
     } catch (e) {
       // Deliberately no detail: an error message could quote a token.
+      log('failed', { path: url.pathname, reason: String(e && e.name || 'error') });
       return url.pathname === '/refresh' ?
         json(502, { error: 'upstream' }) :
         problem(502, 'Volvo could not be reached. Try again in a moment.');

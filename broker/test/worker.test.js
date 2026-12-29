@@ -325,3 +325,143 @@ test('other paths and an unconfigured service', async () => {
   assert.strictEqual(empty.status, 500);
   assert.strictEqual((await postRefresh(broker, 'refresh_token=x', {})).status, 500);
 });
+
+// Fake KV namespace, as the REPLAY binding.
+function fakeKv(opts = {}) {
+  const data = new Map();
+  return {
+    data,
+    async get(key) {
+      return data.has(key) ? data.get(key).value : null;
+    },
+    async put(key, value, options) {
+      if (opts.broken) {
+        throw new Error('KV down');
+      }
+      data.set(key, { value, options });
+    }
+  };
+}
+
+// Fake Volvo that rotates like Keycloak: every refresh token works once, then it is stale.
+function rotatingVolvo() {
+  const live = new Set(['refresh-0']);
+  let issued = 0;
+  return fakeVolvo({
+    token: (call) => {
+      const sent = call.form.get('refresh_token');
+      if (!live.delete(sent)) {
+        return reply(400, { error: 'invalid_grant', error_description: 'Stale token' });
+      }
+      issued++;
+      live.add('refresh-' + issued);
+      return reply(200, { access_token: 'access-' + issued, refresh_token: 'refresh-' + issued, expires_in: 300 });
+    }
+  });
+}
+
+async function refreshWith(broker, env, token) {
+  const response = await postRefresh(broker, 'refresh_token=' + encodeURIComponent(token), env);
+  return { status: response.status, body: await response.json() };
+}
+
+function captureLogs(fn) {
+  const lines = [];
+  const original = console.log;
+  console.log = (line) => lines.push(String(line));
+  return Promise.resolve().then(fn).finally(() => { console.log = original; }).then(() => lines);
+}
+
+test('a refresh answer the phone never got does not end the login', async () => {
+  const volvo = rotatingVolvo();
+  const env = Object.assign({ REPLAY: fakeKv() }, ENV);
+  const broker = createBroker(volvo);
+
+  // The phone sends refresh-0, but the answer (refresh-1) is lost on the way back.
+  assert.strictEqual((await refreshWith(broker, env, 'refresh-0')).body.refresh_token, 'refresh-1');
+  // So it sends refresh-0 again. Volvo would refuse that; the service carries on from refresh-1.
+  const again = await refreshWith(broker, env, 'refresh-0');
+  assert.strictEqual(again.status, 200);
+  assert.strictEqual(again.body.refresh_token, 'refresh-2');
+  assert.strictEqual(again.body.access_token, 'access-2');
+  assert.deepStrictEqual(volvo.calls.map((c) => c.form.get('refresh_token')), ['refresh-0', 'refresh-1']);
+
+  // Lost twice in a row: refresh-0 still leads to the newest token.
+  const third = await refreshWith(broker, env, 'refresh-0');
+  assert.strictEqual(third.body.refresh_token, 'refresh-3');
+  // And the phone that did keep a token goes on normally from it.
+  assert.strictEqual((await refreshWith(broker, env, 'refresh-3')).body.refresh_token, 'refresh-4');
+  // An old token that was not the last one sent still finds its way: 1 -> 2 -> 3 -> 4.
+  assert.strictEqual((await refreshWith(broker, env, 'refresh-1')).body.refresh_token, 'refresh-5');
+});
+
+test('replay records give nothing away without the old token', async () => {
+  const kv = fakeKv();
+  const env = Object.assign({ REPLAY: kv }, ENV);
+  await refreshWith(createBroker(rotatingVolvo()), env, 'refresh-0');
+  assert.strictEqual(kv.data.size, 1);
+  const [[key, { value, options }]] = [...kv.data];
+  assert.ok(!key.includes('refresh-') && !value.includes('refresh-'));
+  assert.ok(!Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('latin1').includes('refresh-1'));
+  assert.ok(options.expirationTtl > 90 * 24 * 3600);
+});
+
+test('a broken replay store only loses the safety net', async () => {
+  const env = Object.assign({ REPLAY: fakeKv({ broken: true }) }, ENV);
+  const broker = createBroker(rotatingVolvo());
+  const lines = await captureLogs(async () => {
+    assert.strictEqual((await refreshWith(broker, env, 'refresh-0')).status, 200);
+    // Without a record, a repeated old token is refused by Volvo, as before.
+    assert.strictEqual((await refreshWith(broker, env, 'refresh-0')).status, 400);
+  });
+  assert.ok(lines.some((l) => JSON.parse(l).event === 'replay_store_failed'));
+});
+
+test('a refused refresh is logged with Volvo\'s reason and no token', async () => {
+  const broker = createBroker(rotatingVolvo());
+  const lines = await captureLogs(async () => {
+    await refreshWith(broker, ENV, 'refresh-0');
+    await refreshWith(broker, ENV, 'refresh-0');
+  });
+  assert.strictEqual(lines.length, 1);
+  assert.deepStrictEqual(JSON.parse(lines[0]),
+    { event: 'refresh_refused', status: 400, error: 'invalid_grant', description: 'Stale token', hops: 0 });
+  assert.ok(!lines.join('').includes('refresh-'));
+});
+
+test('the phone recovers through the service after losing a refresh answer', async () => {
+  const volvo = rotatingVolvo();
+  const env = Object.assign({ REPLAY: fakeKv() }, ENV);
+  const broker = createBroker(volvo);
+  let dropNext = true;
+  // Reaches the service, but the first answer never makes it back (the phone timed out).
+  function LossyXhr() {
+    const req = { headers: {} };
+    this.open = (method, url) => { req.method = method; req.url = url; };
+    this.setRequestHeader = (k, v) => { req.headers[k] = v; };
+    this.send = async (body) => {
+      const response = await broker(new Request(req.url, { method: req.method, headers: req.headers, body }), env);
+      this.responseText = await response.text();
+      if (dropNext) {
+        dropNext = false;
+        this.ontimeout();
+        return;
+      }
+      this.status = response.status;
+      this.onload();
+    };
+  }
+  const data = {};
+  const phone = createVolvo({
+    XMLHttpRequest: LossyXhr,
+    storage: { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } },
+    brokerUrl: ORIGIN + '/'
+  });
+  const setup = 'EX30K2.' + Buffer.from(JSON.stringify({ k: 'api-key-1', v: VIN_A, r: 'refresh-0' }))
+    .toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  assert.strictEqual(phone.importSetupCode(setup), null);
+  const tokenOf = () => new Promise((resolve) => phone.getAccessToken((err, value) => resolve(err || value)));
+
+  assert.notStrictEqual(await tokenOf(), 'access-1');   // lost: an error, and the phone keeps refresh-0
+  assert.strictEqual(await tokenOf(), 'access-2');      // not "Login expired"
+});
