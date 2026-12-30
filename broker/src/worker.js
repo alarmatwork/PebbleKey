@@ -45,6 +45,9 @@ const SETUP_PREFIX = 'EX30K2.';
 const STATE_MAX_AGE_MS = 15 * 60 * 1000;
 const MAX_REFRESH_BODY = 8192;
 const MAX_VEHICLES = 10;
+// Shown in every page's footer, so a screenshot tells which version of this service served it.
+// Raise it with each deploy that changes what users see or how sign-in behaves.
+const SERVICE_VERSION = '2026-12-30';
 
 // Lost answers. Volvo replaces the refresh token on every use, so if the phone never receives or
 // never saves the answer to a refresh (the watchapp closed mid-call, the phone lost signal), it
@@ -272,7 +275,8 @@ function page(status, title, body, script, tone) {
 <h1>${escapeHtml(title)}</h1>
 ${body}
 </main>
-<footer>PebbleKey for Volvo is an independent project, not affiliated with Volvo Cars.</footer>${script ? `<script nonce="${nonce}">${script}</script>` : ''}</body>
+<footer>PebbleKey for Volvo is an independent project, not affiliated with Volvo Cars.
+<br>Sign-in service ${SERVICE_VERSION}</footer>${script ? `<script nonce="${nonce}">${script}</script>` : ''}</body>
 </html>`;
   return new Response(html, {
     status,

@@ -83,6 +83,11 @@ test('landing page explains itself and links to /start', async () => {
   assert.strictEqual(response.headers.get('cache-control'), 'no-store');
 });
 
+test('every page shows the service version in its footer', async () => {
+  const html = await (await get(createBroker(fakeVolvo()), '/')).text();
+  assert.match(html, /Sign-in service \d{4}-\d{2}-\d{2}<\/footer>/);
+});
+
 test('/start sends the user to Volvo with PKCE and this service as the redirect', async () => {
   const target = await startSignIn(createBroker(fakeVolvo()));
   assert.strictEqual(target.origin + target.pathname,
