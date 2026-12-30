@@ -238,17 +238,16 @@ def exchange_code(cfg: dict, code: str, verifier: str) -> dict:
         sys.exit(f"Could not reach Volvo's login server: {err.reason}")
 
 
-# Volvo keeps a login made without "Remember me" for about an hour only, however often it is
-# refreshed; with it, for 90 days after its last use and 6 months at most. refresh_expires_in
-# tells them apart: 1800 s against 7776000 s.
+# In Europe Volvo keeps a login made without "Remember me" for about an hour only, however often
+# it is refreshed; with it, for 90 days after its last use and 6 months at most. refresh_expires_in
+# tells them apart: 1800 s against 7776000 s. Other regions give less even with the box ticked,
+# so a short login is only warned about.
 SHORT_LOGIN_S = 24 * 3600
 
 
-def auth_url(cfg: dict, scope: str, state: str, challenge: str, force_login: bool = False) -> str:
-    extra = {"prompt": "login"} if force_login else {}
+def auth_url(cfg: dict, scope: str, state: str, challenge: str) -> str:
     return AUTH_URL + "?" + urllib.parse.urlencode(
         {
-            **extra,
             "response_type": "code",
             "client_id": cfg["client_id"],
             "redirect_uri": cfg["redirect_uri"],
@@ -324,7 +323,7 @@ def main() -> None:
     state = secrets.token_urlsafe(16)
     # Always show Volvo's sign-in form, so that "Remember me" can be ticked even when the browser
     # is still signed in to Volvo from before.
-    login_url = auth_url(cfg, scope, state, challenge, force_login=True)
+    login_url = auth_url(cfg, scope, state, challenge)
 
     target = urllib.parse.urlsplit(cfg["redirect_uri"])
     local = target.scheme == "http" and target.hostname in ("localhost", "127.0.0.1")
@@ -358,9 +357,11 @@ def main() -> None:
         sys.exit("Volvo returned no refresh token; cannot continue.")
     lifetime = tokens.get("refresh_expires_in")
     if isinstance(lifetime, (int, float)) and 0 < lifetime < SHORT_LOGIN_S:
-        sys.exit(
-            "\nVolvo signed you in without 'Remember me', so this login would end within the hour.\n"
-            "Run this script again and tick 'Remember me' on Volvo's sign-in page."
+        print(
+            "\nNote: Volvo gave this login only {} min without use. If you did not tick "
+            "'Remember me', the watch will soon say 'Login expired': sign out of Volvo in the "
+            "browser and run this again with it ticked. If you did, this is what Volvo gives in "
+            "your region.".format(round(lifetime / 60))
         )
 
     print(
