@@ -356,7 +356,9 @@ Things to know before you offer it to others:
 - Cloudflare's free plan allows 1,000 KV writes a day, and each renewal writes one record. Past
   that the service keeps working, just without the safety net until the next day. The paid
   Workers plan raises the limit to a million a month.
-- The service logs one line per refused renewal with Volvo's reason, never a token. See them
+- The service logs each sign-in and renewal with the lifetime Volvo gave (`lifetime_s`) and a
+  short tag that stays the same for one login (`session`, a hash; it identifies no one), and one
+  line per refused renewal with Volvo's reason. Never a token. See them
   live with `cd broker && npx wrangler tail`, or under Workers Logs in the Cloudflare dashboard.
   "Token is not active" or "Session not active" is a login that really ended; "Stale token" or
   "Invalid refresh token" is a phone using a token it should not have still had.

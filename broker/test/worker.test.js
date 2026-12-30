@@ -192,7 +192,7 @@ test('a short sign-in still goes through, with a warning, and is never sent back
   assert.match(html, /only <strong>30 minutes<\/strong>/);
   assert.match(html, /Remember me/);
   assert.ok(!html.includes('again=1'));
-  assert.deepStrictEqual(lines.map((l) => JSON.parse(l)), [{ event: 'signed_in', lifetime_s: 1800 }]);
+  assert.deepStrictEqual(lines.map((l) => JSON.parse(l)), [{ event: 'signed_in', session: null, lifetime_s: 1800 }]);
   // An old "sign in again" link no longer forces Volvo's password-only form.
   const again = await get(broker, '/start?again=1');
   assert.strictEqual(new URL(again.headers.get('location')).searchParams.get('prompt'), null);
@@ -211,7 +211,7 @@ test('a sign-in with "Remember me" goes through without a warning', async () => 
   });
   assert.strictEqual(setupCodes(html).length, 1);
   assert.ok(!html.includes('without use'));
-  assert.deepStrictEqual(JSON.parse(lines[0]), { event: 'signed_in', lifetime_s: 7776000 });
+  assert.deepStrictEqual(JSON.parse(lines[0]), { event: 'signed_in', session: null, lifetime_s: 7776000 });
 });
 
 test('several cars give one button each; a car without details still shows its VIN', async () => {
@@ -430,9 +430,9 @@ test('a refused refresh is logged with Volvo\'s reason and no token', async () =
     await refreshWith(broker, ENV, 'refresh-0');
     await refreshWith(broker, ENV, 'refresh-0');
   });
-  assert.strictEqual(lines.length, 1);
-  assert.deepStrictEqual(JSON.parse(lines[0]),
-    { event: 'refresh_refused', status: 400, error: 'invalid_grant', description: 'Stale token', hops: 0 });
+  const refused = lines.map((l) => JSON.parse(l)).filter((l) => l.event === 'refresh_refused');
+  assert.deepStrictEqual(refused,
+    [{ event: 'refresh_refused', status: 400, error: 'invalid_grant', description: 'Stale token', hops: 0 }]);
   assert.ok(!lines.join('').includes('refresh-'));
 });
 
@@ -471,4 +471,30 @@ test('the phone recovers through the service after losing a refresh answer', asy
 
   assert.notStrictEqual(await tokenOf(), 'access-1');   // lost: an error, and the phone keeps refresh-0
   assert.strictEqual(await tokenOf(), 'access-2');      // not "Login expired"
+});
+
+test('each renewal logs the lifetime left and a session tag that is the same for the whole login', async () => {
+  const jwt = (claims) => 'h.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.sig';
+  let n = 0;
+  const volvo = fakeVolvo({ token: (call) => {
+    n++;
+    return reply(200, {
+      access_token: jwt({ sid: call.form.get('grant_type') === 'refresh_token' ? 'session-A' : 'x', n }),
+      refresh_token: 'refresh-' + n, expires_in: 300, refresh_expires_in: 3600 - n
+    });
+  } });
+  const broker = createBroker(volvo);
+  const lines = await captureLogs(async () => {
+    await refreshWith(broker, ENV, 'refresh-0');
+    await refreshWith(broker, ENV, 'refresh-1');
+    await refreshWith(createBroker(fakeVolvo({ token: () => reply(200,
+      { access_token: jwt({ sid: 'session-B' }), refresh_token: 'r', expires_in: 300 }) })), ENV, 'other');
+  });
+  const events = lines.map((l) => JSON.parse(l));
+  assert.deepStrictEqual(events.map((e) => [e.event, e.lifetime_s, e.hops]),
+    [['refreshed', 3599, 0], ['refreshed', 3598, 0], ['refreshed', null, 0]]);
+  assert.match(events[0].session, /^[A-Za-z0-9_-]{8}$/);
+  assert.strictEqual(events[0].session, events[1].session);
+  assert.notStrictEqual(events[0].session, events[2].session);
+  assert.ok(!lines.join('').includes('session-A') && !lines.join('').includes('refresh-'));
 });
