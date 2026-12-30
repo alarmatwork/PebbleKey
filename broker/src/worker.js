@@ -282,9 +282,11 @@ function json(status, data) {
   });
 }
 
-// Volvo keeps a sign-in made without "Remember me" for about an hour only, however often it is
-// refreshed; with it, for 90 days after its last use and 6 months at most. Which one it is shows
-// in refresh_expires_in: 1800 s against 7776000 s.
+// In Europe Volvo keeps a sign-in made without "Remember me" for about an hour only, however
+// often it is refreshed; with it, for 90 days after its last use and 6 months at most. Which one
+// it is shows in refresh_expires_in: 1800 s against 7776000 s. Other regions (the Americas at
+// least) give less even with the box ticked, so a short sign-in is only warned about, never
+// refused: refusing it locked those users out.
 const SHORT_LOGIN_S = 24 * 3600;
 
 function landing() {
@@ -299,13 +301,10 @@ your phone misses does not sign you out. A sign-in lasts up to 6 months; come ba
 the watch says it has expired.</p>`);
 }
 
-// Volvo signed the user in without "Remember me": the login would end within the hour.
-function shortLogin() {
-  return page(200, 'Tick "Remember me"', `
-<p>Volvo signed you in without <strong>"Remember me"</strong>, so it would sign the watch out again
-within an hour. Nothing was set up.</p>
-<p>Sign in once more and tick <strong>"Remember me"</strong> on Volvo's page this time.</p>
-<a class="button" href="/start?again=1">Sign in again</a>`, null, 'warn');
+/** "45 minutes", "6 hours" */
+function duration(seconds) {
+  return seconds < 2 * 3600 ?
+    Math.round(seconds / 60) + ' minutes' : Math.round(seconds / 3600) + ' hours';
 }
 
 async function start(request, env, now) {
@@ -319,10 +318,6 @@ async function start(request, env, now) {
   target.searchParams.set('state', await sealState(env, verifier, now));
   target.searchParams.set('code_challenge', challenge);
   target.searchParams.set('code_challenge_method', 'S256');
-  if (new URL(request.url).searchParams.has('again')) {
-    // Volvo would otherwise reuse the sign-in it just made and skip the page with the checkbox.
-    target.searchParams.set('prompt', 'login');
-  }
   return new Response(null, {
     status: 302,
     headers: { location: target.href, 'cache-control': 'no-store' }
@@ -391,9 +386,9 @@ async function callback(request, env, fetcher, now) {
       (tokens.error || tokenResponse.status) + ').');
   }
   const lifetime = Number(tokens.refresh_expires_in);
-  if (lifetime > 0 && lifetime < SHORT_LOGIN_S) {
-    return shortLogin();
-  }
+  // How long Volvo gives sign-ins, which differs by region and by "Remember me".
+  log('signed_in', { lifetime_s: Number.isFinite(lifetime) ? lifetime : null });
+  const short = lifetime > 0 && lifetime < SHORT_LOGIN_S;
 
   const headers = {
     accept: 'application/json',
@@ -431,7 +426,14 @@ async function callback(request, env, fetcher, now) {
 <textarea readonly id="code${index}">${escapeHtml(car.setupCode)}</textarea>
 <button class="button quiet" data-copy="code${index}">Copy code</button>`).join('\n');
 
-  return page(200, 'Signed in', `
+  // Shown rather than refused: in some regions even a ticked "Remember me" gives this.
+  const warning = short ? `
+<p class="tip">Volvo gave this sign-in only <strong>${duration(lifetime)}</strong> without use. If
+you did not tick <strong>"Remember me"</strong>, the watch will soon say "Login expired": sign out
+of Volvo, come back here and tick it. If you did tick it, this is what Volvo gives in your region;
+PebbleKey still works, but may ask you to sign in again more often.</p>` : '';
+
+  return page(200, 'Signed in', `${warning}
 <p>Keep PebbleKey open on your watch, then tap:</p>
 ${buttons}
 <p class="note">The watch buzzes and shows "Setup saved". The Pebble app itself shows nothing new.</p>
