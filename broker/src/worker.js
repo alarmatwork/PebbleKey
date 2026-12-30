@@ -169,6 +169,31 @@ async function replayedToken(env, sent) {
   }
 }
 
+/**
+ * A short tag for one Volvo sign-in, the same for every renewal of it, so its log lines can be
+ * followed: a hash of the session id inside the access token. Says nothing about who it is.
+ * @returns {Promise<string|null>}
+ */
+async function sessionTag(accessToken) {
+  try {
+    const claims = JSON.parse(decoder.decode(fromBase64url(String(accessToken).split('.')[1])));
+    const sid = claims.sid || claims.session_state;
+    if (!sid) {
+      return null;
+    }
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode('pebblekey-session:' + sid));
+    return base64url(digest).slice(0, 8);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Seconds Volvo says the login has left, or null. */
+function lifetimeOf(tokens) {
+  const lifetime = Number(tokens.refresh_expires_in);
+  return Number.isFinite(lifetime) ? lifetime : null;
+}
+
 // One JSON line per event, for `npx wrangler tail` and Workers Logs. Never a token: only what
 // Volvo said and how the service reacted.
 function log(event, fields) {
@@ -387,7 +412,7 @@ async function callback(request, env, fetcher, now) {
   }
   const lifetime = Number(tokens.refresh_expires_in);
   // How long Volvo gives sign-ins, which differs by region and by "Remember me".
-  log('signed_in', { lifetime_s: Number.isFinite(lifetime) ? lifetime : null });
+  log('signed_in', { session: await sessionTag(tokens.access_token), lifetime_s: lifetimeOf(tokens) });
   const short = lifetime > 0 && lifetime < SHORT_LOGIN_S;
 
   const headers = {
@@ -477,6 +502,7 @@ async function refresh(request, env, fetcher) {
     refreshToken = next;
   }
   if (hops > 0) {
+    // The phone had missed an earlier answer: without the replay record this login was lost.
     log('refresh_replayed', { hops });
   }
   const response = await fetcher(TOKEN_URL, {
@@ -491,6 +517,8 @@ async function refresh(request, env, fetcher) {
   if (response.ok && tokens.access_token) {
     // Recorded before answering, so the answer may be lost without losing the login.
     await rememberRefresh(env, refreshToken, tokens.refresh_token);
+    // Shows whether a login's lifetime slides with use, and how long each region gives.
+    log('refreshed', { session: await sessionTag(tokens.access_token), lifetime_s: lifetimeOf(tokens), hops });
     return json(200, {
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
